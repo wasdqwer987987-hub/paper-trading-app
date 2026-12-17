@@ -1,0 +1,6 @@
+trading.db
+*.db
+*.log
+__pycache__/
+.git
+.env
