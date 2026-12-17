@@ -1,0 +1,4 @@
+FROM python:3.12-slim
+WORKDIR /app
+COPY strategy_a.py strategy_b.py ./
+CMD ["python3", "strategy_a.py"]
