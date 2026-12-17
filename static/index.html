@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>模拟交易</title>
+  <style>
+    body { font-family: sans-serif; max-width: 760px; margin: 32px auto; padding: 0 16px; color: #1d1d1f; }
+    h1 { font-size: 24px; }
+    label { display: block; margin-top: 12px; }
+    input, select, button { font-size: 16px; padding: 8px; margin-top: 4px; }
+    button { cursor: pointer; }
+    section { border-top: 1px solid #ddd; margin-top: 24px; padding-top: 12px; }
+    pre { background: #f6f6f6; padding: 12px; overflow: auto; }
+    .hidden { display: none; }
+    .note { color: #555; }
+  </style>
+</head>
+<body>
+  <h1>模拟交易</h1>
+  <p class="note">只连接 Alpaca paper trading（模拟交易）。</p>
+
+  <section id="login-box">
+    <h2>登录</h2>
+    <label>账号 <input id="username" autocomplete="username"></label>
+    <label>密码 <input id="password" type="password" autocomplete="current-password"></label>
+    <p><button id="login-btn">登录</button></p>
+  </section>
+
+  <section id="mfa-box" class="hidden">
+    <h2>MFA TOTP 验证</h2>
+    <p>输入验证器 App 里的 6 位数字。</p>
+    <label>验证码 <input id="code" inputmode="numeric"></label>
+    <p><button id="mfa-btn">验证</button></p>
+  </section>
+
+  <section id="app-box" class="hidden">
+    <p><button id="refresh-btn">刷新账户和损益</button> <button id="logout-btn">退出</button></p>
+    <h2>账户</h2>
+    <pre id="account"></pre>
+    <h2>持仓</h2>
+    <pre id="positions"></pre>
+    <h2>损益</h2>
+    <pre id="pnl"></pre>
+    <h2>交易</h2>
+    <label>交易对
+      <select id="symbol">
+        <option>BTC/USD</option>
+        <option>ETH/USD</option>
+      </select>
+    </label>
+    <label>方向
+      <select id="side">
+        <option value="buy">buy 买入</option>
+        <option value="sell">sell 卖出</option>
+      </select>
+    </label>
+    <label>数量 qty <input id="qty" placeholder="例如 0.001"></label>
+    <label>金额 notional（美元） <input id="notional" placeholder="例如 1000"></label>
+    <p class="note">数量和金额只填一个。</p>
+    <p><button id="order-btn">提交模拟订单</button></p>
+    <h2>本站记录的订单</h2>
+    <pre id="orders"></pre>
+  </section>
+
+  <p id="message"></p>
+
+  <script>
+    const message = document.getElementById("message");
+    function show(text) { message.textContent = text; }
+    async function api(path, options) {
+      const res = await fetch(path, Object.assign({ credentials: "same-origin", headers: { "Content-Type": "application/json" } }, options || {}));
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "请求失败");
+      return data;
+    }
+    function setView(name) {
+      document.getElementById("login-box").classList.toggle("hidden", name !== "login");
+      document.getElementById("mfa-box").classList.toggle("hidden", name !== "mfa");
+      document.getElementById("app-box").classList.toggle("hidden", name !== "app");
+    }
+    async function refresh() {
+      const account = await api("/api/account");
+      const positions = await api("/api/positions");
+      const pnl = await api("/api/pnl");
+      const orders = await api("/api/orders");
+      document.getElementById("account").textContent = JSON.stringify(account, null, 2);
+      document.getElementById("positions").textContent = JSON.stringify(positions, null, 2);
+      document.getElementById("pnl").textContent = JSON.stringify(pnl, null, 2);
+      document.getElementById("orders").textContent = JSON.stringify(orders, null, 2);
+    }
+    document.getElementById("login-btn").onclick = async () => {
+      try {
+        await api("/api/login", { method: "POST", body: JSON.stringify({
+          username: document.getElementById("username").value,
+          password: document.getElementById("password").value
+        })});
+        document.getElementById("password").value = "";
+        setView("mfa");
+        show("密码正确，请输入验证码。");
+      } catch (err) { show(err.message); }
+    };
+    document.getElementById("mfa-btn").onclick = async () => {
+      try {
+        await api("/api/mfa", { method: "POST", body: JSON.stringify({ code: document.getElementById("code").value })});
+        setView("app");
+        show("");
+        await refresh();
+      } catch (err) { show(err.message); }
+    };
+    document.getElementById("refresh-btn").onclick = async () => {
+      try { await refresh(); show("已刷新。"); } catch (err) { show(err.message); }
+    };
+    document.getElementById("logout-btn").onclick = async () => {
+      await api("/api/logout", { method: "POST", body: "{}" });
+      setView("login");
+      show("已退出。");
+    };
+    document.getElementById("order-btn").onclick = async () => {
+      try {
+        const data = await api("/api/orders", { method: "POST", body: JSON.stringify({
+          symbol: document.getElementById("symbol").value,
+          side: document.getElementById("side").value,
+          qty: document.getElementById("qty").value,
+          notional: document.getElementById("notional").value
+        })});
+        show("模拟订单已提交：" + (data.order.status || ""));
+        await refresh();
+      } catch (err) { show(err.message); }
+    };
+    api("/api/me").then(data => {
+      if (data.mfa_ok) { setView("app"); refresh().catch(err => show(err.message)); }
+      else if (data.logged_in) setView("mfa");
+    }).catch(() => setView("login"));
+  </script>
+</body>
+</html>
